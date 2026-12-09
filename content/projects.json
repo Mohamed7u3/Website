@@ -1,0 +1,5 @@
+[
+  {"title":"Crop Type Classification & Monitoring System","tag":"Development  project","date":"01/2023 – Present","desc":"Designed and developed an end-to-end geospatial system for crop type classification and agricultural monitoring using multi-temporal Sentinel-1 and Sentinel-2 satellite imagery. Implemented machine learning workflows for image preprocessing, feature extraction, classification, and spatial analysis, integrating the results into a GIS-based application.","stack":["Remote sensing","GIS","Supervised classification"],"links":[]},
+  {"title":"Satellite Mission Analysis: Space Weather","tag":"Egyptian Space Agency","date":"11/2022 – 12/2022","desc":"Contributed to a collaborative CubeSat mission monitoring space weather. Optimised payload data processing workflows for minimal latency.","stack":["CubeSat","Data pipelines"],"links":[]},
+  {"title":"Deep Learning for Object Detection in Satellite Images","tag":"ITI training project","date":"08/2021 – 09/2021","desc":"Implemented a deep learning model for object detection in high-resolution satellite images.","stack":["Deep learning","Computer vision"],"links":[]}
+]
