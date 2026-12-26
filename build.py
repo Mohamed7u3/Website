@@ -87,7 +87,7 @@ def sidebar(arts, root, cur):
 <div class="profile"><a href="{root}index.html"><img src="{root}images/photo-square.jpg" alt="Portrait of {NAME}" width="220" height="220"></a><a class="site" href="{root}index.html">{NAME}</a><p>{e(SIDEBAR_TAGLINE)}</p></div>
 <button id="theme" class="sw" type="button" role="switch" aria-label="Dark mode"><span class="ico">☾</span><span class="knob"></span></button>
 <input id="q" type="search" placeholder="Search articles" aria-label="Search articles" autocomplete="off">
-<nav aria-label="Site"><ul class="pages">{page("index.html","Home")}{page("gallery.html","Gallery")}</ul>
+<nav aria-label="Site"><ul class="pages">{page("index.html","Home")}{page("map.html","Map")}</ul>
 <p class="grp">Articles</p>{tree}</nav></aside>'''
 
 def layout(title, desc, content, arts, root="", path="", og="website", toc=""):

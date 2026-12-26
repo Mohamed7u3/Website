@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image map - Mohamed Sobhi</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:flex;height:100vh;font:14px/1.5 system-ui,sans-serif;color:#1d2329}
+aside{width:310px;overflow-y:auto;padding:1.25rem;background:#f7f8fa;border-right:1px solid #dde2e6}
+main{flex:1;position:relative}
+#map{position:absolute;inset:0}
+h1{font-size:1.25rem;margin:.25rem 0}h2{font-size:.95rem;margin:1.4rem 0 .4rem;border-bottom:1px solid #dde2e6}
+label{display:block;margin:.5rem 0}
+select,input[type=range]{width:100%}button{font:inherit;padding:.25rem .7rem;cursor:pointer}
+dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;margin:0}dt{color:#5b6670}dd{margin:0;overflow-wrap:anywhere}
+#line{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 4px #000;pointer-events:none}
+#status{color:#b3261e}
+@media(max-width:700px){body{flex-direction:column}aside{width:auto;height:45vh;order:2}}
+</style>
+</head>
+<body>
+<aside>
+  <a href="index.html">← Mohamed Sobhi</a>
+  <h1>Satellite image explorer</h1>
+  <p>High-resolution RGB imagery, read directly in the browser from a Cloud Optimized GeoTIFF. Drag the slider to compare two views of the same place.</p>
+  <label>COG link <input id="url" type="url" style="width:100%"></label>
+  <button id="load">Load</button> <button id="default">Default image</button>
+  <p id="status">Loading image…</p>
+
+  <h2>Compare</h2>
+  <label>Left side <select id="left"></select></label>
+  <label>Right side <select id="right"></select></label>
+  <label>Slider <input id="swipe" type="range" min="0" max="100" value="50"></label>
+  <label>Image opacity <input id="opacity" type="range" min="0" max="100" value="100"></label>
+
+  <h2>Adjust</h2>
+  <label>Brightness <input class="adj" id="brightness" type="range" min="-50" max="50" value="0"></label>
+  <label>Contrast <input class="adj" id="contrast" type="range" min="-50" max="50" value="0"></label>
+  <label>Saturation <input class="adj" id="saturation" type="range" min="-100" max="100" value="0"></label>
+  <button id="reset">Reset</button>
+
+  <h2>Green cover</h2>
+  <label>Sensitivity threshold <input id="th" type="range" min="0" max="40" value="8"></label>
+  <p id="cover">–</p>
+
+  <h2>Measure</h2>
+  <button id="dist">Distance</button> <button id="area">Area</button> <button id="clear">Clear</button>
+  <p id="measure">Double-click to finish a shape.</p>
+
+  <h2>Under the cursor</h2>
+  <p id="cursor">–</p>
+
+  <h2>Image profile</h2>
+  <dl id="info"></dl>
+  <p>Default imagery: Google Earth. Vegetation measures use visible colour only, so treat them as estimates.</p>
+</aside>
+<main><div id="map"></div><div id="line"></div></main>
+
+<script src="https://cdn.jsdelivr.net/npm/proj4@2.15.0/dist/proj4.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/ol@10.6.1/dist/ol.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.6.1/ol.css">
+<script>
+const DEFAULT = "https://huggingface.co/datasets/naira35/images/resolve/main/image2_cog.tif";
+const $ = id => document.getElementById(id);
+const URL_COG = new URLSearchParams(location.search).get("url") || DEFAULT;
+$("url").value = URL_COG;
+$("load").onclick = () => { if ($("url").value.trim()) location.search = "?url=" + encodeURIComponent($("url").value.trim()); };
+$("url").onkeydown = e => { if (e.key === "Enter") $("load").onclick(); };
+$("default").onclick = () => { location.href = location.pathname; };
+
+// register all WGS 84 UTM zones
+for (let z = 1; z <= 60; z++) {
+  proj4.defs("EPSG:" + (32600 + z), `+proj=utm +zone=${z} +datum=WGS84 +units=m +no_defs`);
+  proj4.defs("EPSG:" + (32700 + z), `+proj=utm +zone=${z} +south +datum=WGS84 +units=m +no_defs`);
+}
+ol.proj.proj4.register(proj4);
+
+const basemap = new ol.layer.Tile({ source: new ol.source.XYZ({
+  url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  attributions: "Basemap: Esri World Imagery", maxZoom: 19 }) });
+const map = new ol.Map({ target: "map", layers: [basemap],
+  view: new ol.View({ center: ol.proj.fromLonLat([31, 30]), zoom: 6 }) });
+
+async function start() {
+  const tiff = await GeoTIFF.fromUrl(URL_COG);
+  const img = await tiff.getImage();
+  const count = img.getSamplesPerPixel();
+  const nodata = img.getGDALNoData();
+  const keys = img.getGeoKeys() || {};
+  const epsg = keys.ProjectedCSTypeGeoKey || keys.GeographicTypeGeoKey;
+
+  const ycc = img.fileDirectory.PhotometricInterpretation === 6;
+
+  const gray = count < 3;
+
+  // 2-98 % stretch from the smallest overview
+  let small = img;
+  for (let i = (await tiff.getImageCount()) - 1; i > 0; i--) {
+    const c = await tiff.getImage(i);
+    if (c.getSamplesPerPixel() === count) { small = c; break; }
+  }
+  let data = await small.readRasters({ width: 512, height: 512 });
+  if (ycc) {
+    const clamp = v => Math.max(0, Math.min(255, v));
+    const [Y, Cb, Cr] = data;
+    for (let i = 0; i < Y.length; i++) {
+      const y = Y[i], u = Cb[i] - 128, v = Cr[i] - 128;
+      Y[i] = clamp(y + 1.402 * v);
+      Cb[i] = clamp(y - 0.344 * u - 0.714 * v);
+      Cr[i] = clamp(y + 1.772 * u);
+    }
+  }
+  const stretch = Array.from(data, band => {
+    const v = Array.from(band).filter(x => Number.isFinite(x) && x !== nodata).sort((a, b) => a - b);
+    const lo = v[Math.floor(v.length * 0.02)] ?? 0, hi = v[Math.floor(v.length * 0.98)] ?? 1;
+    return [lo, hi > lo ? hi : lo + 1];
+  });
+
+  if (gray) data = [data[0], data[0], data[0]];
+  if (gray) stretch.splice(0, stretch.length, stretch[0], stretch[0], stretch[0]);
+  const black = (x, y) => data[0][y * 512 + x] + data[1][y * 512 + x] + data[2][y * 512 + x] < 15;
+  const box = { l: 0, r: 511, t: 0, b: 511 };
+  const share = (fixed, from, to, column) => {
+    let n = 0;
+    for (let k = from; k <= to; k++) if (black(column ? fixed : k, column ? k : fixed)) n++;
+    return n / (to - from + 1);
+  };
+  for (let changed = true; changed && box.r - box.l > 100 && box.b - box.t > 100;) {
+    changed = false;
+    if (share(box.l, box.t, box.b, true) > 0.02) { box.l++; changed = true; }
+    if (share(box.r, box.t, box.b, true) > 0.02) { box.r--; changed = true; }
+    if (share(box.t, box.l, box.r, false) > 0.02) { box.t++; changed = true; }
+    if (share(box.b, box.l, box.r, false) > 0.02) { box.b--; changed = true; }
+  }
+  let clip = null;
+
+  const info = {
+    "Size": `${img.getWidth()} × ${img.getHeight()} px`,
+    "Bands": count,
+    "Pixel size": `${+img.getResolution()[0].toPrecision(3)} (CRS units)`,
+    "CRS": epsg ? "EPSG:" + epsg : "unknown",
+    "Data type": `${img.getBitsPerSample()}-bit`,
+    "No data": nodata ?? "not set"
+  };
+  $("info").innerHTML = Object.entries(info).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+
+  const modes = { rgb: "Natural colour", auto: "Auto contrast", gray: "Grayscale", green: "Highlight green cover",
+    exg: "Excess Green index", gli: "Green Leaf Index", vari: "VARI index", base: "Basemap only" };
+  for (const side of ["left", "right"]) for (const k in modes) $(side).add(new Option(modes[k], k));
+  $("right").value = "green";
+
+  const ramp = [[-0.1, [165, 0, 38]], [0.05, [254, 224, 139]], [0.3, [0, 104, 55]]];
+  function colourRamp(v) {
+    if (v <= ramp[0][0]) return ramp[0][1];
+    for (let i = 1; i < ramp.length; i++) if (v <= ramp[i][0]) {
+      const [x0, c0] = ramp[i - 1], [x1, c1] = ramp[i], f = (v - x0) / (x1 - x0);
+      return c0.map((c, k) => c + f * (c1[k] - c));
+    }
+    return ramp[2][1];
+  }
+  const deep = img.getBitsPerSample() > 8;
+  const level = (v, i, auto) => auto || deep ? 255 * (v - stretch[i][0]) / (stretch[i][1] - stretch[i][0]) : v;
+  const clamp = v => Math.max(0, Math.min(255, v));
+
+  function paint(bands, out, mode) {
+    const t = $("th").value / 100;
+    for (let i = 0, j = 0; i < bands[0].length; i++, j += 4) {
+      let r = bands[0][i], g = (bands[1] || bands[0])[i], b = (bands[2] || bands[0])[i];
+      if (r === nodata) continue;
+      if (ycc) {
+        const u = g - 128, v = b - 128;
+        [r, g, b] = [clamp(r + 1.402 * v), clamp(r - 0.344 * u - 0.714 * v), clamp(r + 1.772 * u)];
+      }
+      let c = [level(r, 0, mode === "auto"), level(g, 1, mode === "auto"), level(b, 2, mode === "auto")];
+      const exg = (2 * g - r - b) / (r + g + b || 1);
+      if (mode === "gray") { const y = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; c = [y, y, y]; }
+      if (mode === "green" && exg > t) c = [40, 220, 80];
+      if (mode === "exg") c = colourRamp(exg);
+      if (mode === "gli") c = colourRamp((2 * g - r - b) / (2 * g + r + b || 1));
+      if (mode === "vari") c = colourRamp((g - r) / (g + r - b || 1));
+      out[j] = c[0]; out[j + 1] = c[1]; out[j + 2] = c[2]; out[j + 3] = 255;
+    }
+  }
+
+  // read exactly the visible part of the file and draw it on an ordinary canvas
+  const cache = new Map();
+  const bounds = img.getBoundingBox();
+  function read(box, width, height) {
+    const key = [...box, width, height].join();
+    if (!cache.has(key)) {
+      if (cache.size > 6) cache.clear();
+      cache.set(key, tiff.readRasters({ bbox: box, width, height, samples: count < 3 ? [0] : [0, 1, 2] }));
+    }
+    return cache.get(key);
+  }
+  async function render(side, extent, resolution, ratio) {
+    const res = resolution / ratio;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round((extent[2] - extent[0]) / res));
+    canvas.height = Math.max(1, Math.round((extent[3] - extent[1]) / res));
+    const box = [Math.max(extent[0], bounds[0]), Math.max(extent[1], bounds[1]), Math.min(extent[2], bounds[2]), Math.min(extent[3], bounds[3])];
+    const mode = $(side).value;
+    const w = Math.round((box[2] - box[0]) / res), h = Math.round((box[3] - box[1]) / res);
+    if (mode === "base" || w < 1 || h < 1) return canvas;
+    const bands = await read(box, w, h);
+    const image = new ImageData(w, h);
+    paint(bands, image.data, mode);
+    canvas.getContext("2d").putImageData(image, Math.round((box[0] - extent[0]) / res), Math.round((extent[3] - box[3]) / res));
+    return canvas;
+  }
+
+  function cover() {
+    const [r, g, b] = data, t = $("th").value / 100;
+    let valid = 0, green = 0;
+    for (let i = 0; i < r.length; i++) {
+      const x = i % 512, y = Math.floor(i / 512);
+      if (x < box.l || x > box.r || y < box.t || y > box.b) continue;
+      valid++;
+      if ((2 * g[i] - r[i] - b[i]) / (r[i] + g[i] + b[i] || 1) > t) green++;
+    }
+    $("cover").textContent = valid ? `About ${(100 * green / valid).toFixed(1)} % of the image is green` : "–";
+  }
+  cover();
+
+  const epsgCode = "EPSG:" + epsg;
+  const projection = ol.proj.get(epsgCode);
+  if (!projection) throw new Error("this coordinate system is not supported (use WGS 84, UTM or Web Mercator)");
+  const [minX, minY, maxX, maxY] = bounds;
+  const px = v => minX + v / 512 * (maxX - minX), py = v => maxY - v / 512 * (maxY - minY);
+  clip = [px(box.l), py(box.b + 1), px(box.r + 1), py(box.t)];
+
+  const layers = ["left", "right"].map(side => {
+    const source = new ol.source.Image({ projection, loader: (extent, resolution, ratio) => render(side, extent, resolution, ratio) });
+    source.on("imageloaderror", () => $("status").textContent = "Could not read this part of the image.");
+    const layer = new ol.layer.Image({ source, className: "cog-" + side });
+    layer.on("prerender", e => {
+      const ctx = e.context, size = map.getSize(), x = size[0] * $("swipe").value / 100;
+      const p = map.getPixelFromCoordinate([clip[0], clip[3]]), q = map.getPixelFromCoordinate([clip[2], clip[1]]);
+      const x0 = Math.max(side === "left" ? 0 : x, p[0]), x1 = Math.min(side === "left" ? x : size[0], q[0]);
+      const a = ol.render.getRenderPixel(e, [x0, p[1]]), c = ol.render.getRenderPixel(e, [Math.max(x0, x1), q[1]]);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(a[0], a[1], c[0] - a[0], c[1] - a[1]);
+      ctx.clip();
+      ctx.filter = `brightness(${100 + +$("brightness").value}%) contrast(${100 + +$("contrast").value}%) saturate(${100 + +$("saturation").value}%)`;
+    });
+    layer.on("postrender", e => e.context.restore());
+    map.addLayer(layer);
+    return layer;
+  });
+
+  const update = () => layers.forEach(l => l.getSource().changed());
+  document.querySelectorAll("select").forEach(s => s.onchange = update);
+  document.querySelectorAll(".adj").forEach(s => s.oninput = () => map.render());
+  $("th").onchange = () => { update(); cover(); };
+  $("reset").onclick = () => { document.querySelectorAll(".adj").forEach(s => s.value = 0); map.render(); };
+  $("swipe").oninput = () => { $("line").style.left = $("swipe").value + "%"; map.render(); };
+  $("opacity").oninput = () => layers.forEach(l => l.setOpacity($("opacity").value / 100));
+  $("swipe").oninput();
+
+  map.setView(new ol.View({ projection, center: ol.extent.getCenter(bounds), zoom: 14 }));
+  map.getView().fit(bounds, { padding: [30, 30, 30, 30] });
+  $("status").textContent = "";
+
+  const shapes = new ol.source.Vector();
+  map.addLayer(new ol.layer.Vector({ source: shapes, zIndex: 10 }));
+  let draw;
+  function measure(type) {
+    map.removeInteraction(draw);
+    draw = new ol.interaction.Draw({ source: shapes, type });
+    draw.on("drawend", e => {
+      const g = e.feature.getGeometry();
+      if (type === "Polygon") {
+        const a = ol.sphere.getArea(g, { projection: map.getView().getProjection() });
+        $("measure").textContent = `Area: ${a.toFixed(0)} m² (${(a / 4200.83).toFixed(2)} feddan)`;
+      } else $("measure").textContent = `Distance: ${ol.sphere.getLength(g, { projection: map.getView().getProjection() }).toFixed(1)} m`;
+    });
+    map.addInteraction(draw);
+  }
+  $("dist").onclick = () => measure("LineString");
+  $("area").onclick = () => measure("Polygon");
+  $("clear").onclick = () => { shapes.clear(); map.removeInteraction(draw); $("measure").textContent = "Double-click to finish a shape."; };
+
+  map.on("pointermove", e => {
+    if (e.dragging) return;
+    const [lon, lat] = ol.proj.toLonLat(e.coordinate, map.getView().getProjection());
+    const left = e.pixel[0] < map.getSize()[0] * $("swipe").value / 100;
+    const v = layers[left ? 0 : 1].getData(e.pixel);
+    $("cursor").textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}` + (v && v.length >= 3 ? ` | RGB ${v[0]}, ${v[1]}, ${v[2]}` : "");
+  });
+
+  $("swipe").oninput = () => { $("line").style.left = $("swipe").value + "%"; map.render(); };
+  $("opacity").oninput = () => layers.forEach(l => l.setOpacity($("opacity").value / 100));
+  $("swipe").oninput();
+
+}
+start().catch(err => { console.error(err); $("status").textContent = "Could not load the image: " + err.message; });
+</script>
+</body>
+</html>
