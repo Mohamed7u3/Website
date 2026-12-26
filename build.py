@@ -11,9 +11,7 @@ ROLE = "Remote Sensing Engineer"
 ORG = "Digital Smart Tree"
 LOCATION = "Cairo, Egypt"
 TAGLINE = "Articles and tutorials on remote sensing, geospatial data and machine learning."
-BIO = ("Hi, I'm Mohamed Sobhi, a Geospatial Data Engineer passionate about Remote Sensing, GIS, GeoAI, and Computer Vision. "
-       "My interests also extend to AI/ML, software architecture, system design, distributed systems, and building scalable "
-       "software solutions where geospatial technologies meet modern engineering.")
+BIO = ("Hi, I'm Mohamed Sobhi, a Geospatial Data Engineer with a strong interest in Remote Sensing, GIS, Artificial Intelligence, and Computer Vision. I'm passionate about developing intelligent solutions using Machine Learning and Deep Learning, turning complex data into meaningful insights and real-world applications. Beyond geospatial technologies, I'm also interested in software engineering, system design, and building scalable solutions that connect AI with practical problems.")
 SIDEBAR_TAGLINE = "Remote Sensing | GIS & Geospatial Data Engineering | GeoAI | Computer Vision | Machine Learning | Backend Development"
 DEFAULT_CATEGORY = "Articles"
 SITE_URL = ""   # e.g. "https://yourname.github.io" – enables sitemap.xml and canonical links
