@@ -42,13 +42,13 @@ def load_articles():
     out = []
     for f in sorted((ROOT/"content/articles").glob("*.md")):
         if f.name.startswith("_"): continue
-        raw = f.read_text(encoding="utf8")
+        raw = f.read_text(encoding="utf-8-sig")
         m = re.match(r"---\s*\n(.*?)\n---\s*\n(.*)", raw, re.S)
         meta, body = {}, (m.group(2) if m else raw)
         if m:
             for line in m.group(1).splitlines():
                 if ":" in line:
-                    k, v = line.split(":", 1); meta[k.strip().lower()] = v.strip()
+                    k, v = line.split(":", 1); meta[k.strip().lower()] = v.strip().strip("\"'")
         if meta.get("draft", "").lower() == "true": continue
         body = re.sub(r"\A\s*#\s+[^\n]*\n", "", body)          # drop a leading "# Title" (the page already has one)
         md = markdown.Markdown(extensions=["fenced_code", "tables", "toc", "sane_lists", "attr_list"],
@@ -59,7 +59,7 @@ def load_articles():
             slug=f.stem, title=meta.get("title", f.stem), date=meta.get("date", "1970-01-01"),
             summary=meta.get("summary", ""), image=meta.get("image", ""), link=meta.get("link", ""),
             category=meta.get("category", DEFAULT_CATEGORY),
-            tags=[t.strip() for t in meta.get("tags", "").split(",") if t.strip()],
+            tags=[t.strip(" \"'") for t in meta.get("tags", "").strip("[]").split(",") if t.strip()],
             read=f"{max(1, round(words/200))} min read", html=content, toc=toc_html(flat(md.toc_tokens))))
     return sorted(out, key=lambda a: a["date"], reverse=True)
 
@@ -87,7 +87,7 @@ def sidebar(arts, root, cur):
 <div class="profile"><a href="{root}index.html"><img src="{root}images/photo-square.jpg" alt="Portrait of {NAME}" width="220" height="220"></a><a class="site" href="{root}index.html">{NAME}</a><p>{e(SIDEBAR_TAGLINE)}</p></div>
 <button id="theme" class="sw" type="button" role="switch" aria-label="Dark mode"><span class="ico">☾</span><span class="knob"></span></button>
 <input id="q" type="search" placeholder="Search articles" aria-label="Search articles" autocomplete="off">
-<nav aria-label="Site"><ul class="pages">{page("index.html","Home")}</ul>
+<nav aria-label="Site"><ul class="pages">{page("index.html","Home")}{page("gallery.html","Gallery")}</ul>
 <p class="grp">Articles</p>{tree}</nav></aside>'''
 
 def layout(title, desc, content, arts, root="", path="", og="website", toc=""):
@@ -112,7 +112,7 @@ def layout(title, desc, content, arts, root="", path="", og="website", toc=""):
 <div class="main" id="main"><div class="doc-grid"><div class="doc">{content}
 <footer class="foot">© {datetime.date.today().year} {NAME} · {LOCATION}</footer></div>{toc}</div></div></div>
 <a class="meet" href="{meet}"{mx}>Schedule a meeting</a>
-<script src="{root}js/script.js" defer></script></body></html>"""
+{hl}<script src="{root}js/script.js" defer></script></body></html>"""
 
 def item(a, root=""):
     thumb = f'<img class="thumb" src="{root}{e(a["image"])}" alt="">' if a["image"] else ""
@@ -128,7 +128,7 @@ def project(p):
 
 def build():
     arts = load_articles()
-    projs = json.loads((ROOT/"content/projects.json").read_text(encoding="utf8"))
+    projs = json.loads((ROOT/"content/projects.json").read_text(encoding="utf-8-sig"))
     (ROOT/"articles").mkdir(exist_ok=True)
     for f in (ROOT/"articles").glob("*.html"): f.unlink()
     (ROOT/"projects.html").unlink(missing_ok=True)
